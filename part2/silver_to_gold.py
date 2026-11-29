@@ -15,4 +15,4 @@ same_cols = columns1.intersection(columns2) - {athlete_id}
 
 for column in same_cols:
     results_df = results_df.drop(column)
-joined_df = spark.join()
+joined_df = athlete_df.join(results_df, on="athlete_id", how="inner")
