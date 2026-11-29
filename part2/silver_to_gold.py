@@ -13,4 +13,6 @@ columns2 = set(result_file.columns)
 
 same_cols = columns1.intersection(columns2) - {athlete_id}
 
+for column in same_cols:
+    results_df = results_df.drop(column)
 joined_df = spark.join()
