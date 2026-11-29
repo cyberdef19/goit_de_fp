@@ -1,4 +1,4 @@
-from pyspark.sql import SparkSession
+from pyspark.sql import GroupedData, SparkSession
 from pyspark.sql import Column, DataFrame, functions as F
 
 class SparkStreaming:
@@ -38,12 +38,20 @@ class SparkStreaming:
         """
         Union two DataFrames.
         """
-        return df1.join(df2, on=sorted_column, how="inner").orderBy(sorted_column)
-    
-    def _spark_avg(self, df: DataFrame, group_by_column: str, avg_column: str) -> DataFrame:
+        columns2 =set(df2.columns)
+        columns1 = set(df1.columns)
+        same_cols = columns2.intersection(columns1) - {sorted_column}
+
+        cols = list(same_cols)
+        df2 = df2.drop(*cols)
+
+        joined = df1.join(df2, on=sorted_column, how="inner")
+        return joined if joined.isStreaming else joined.orderBy(sorted_column)
+
+    def _spark_avg(self, df: DataFrame, group_by_columns: list[str], avg_columns: list[str]) -> DataFrame:
         """
         Calculate the average of a specified column grouped by another column.
         """
-        df = df.withColumn(avg_column, self._numeric_value(df[avg_column]))
-        df = df.filter(df[avg_column].isNotNull() & ~F.isnan(df[avg_column]))
-        return df.groupBy(group_by_column).avg(avg_column)
+        return df.groupBy(*group_by_columns).\
+               agg(*[F.avg(self._numeric_value(df[column])).alias(f"avg_{column}") for column in avg_columns]).\
+               withColumn("calculated_at", F.current_timestamp())

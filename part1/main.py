@@ -1,61 +1,87 @@
+import argparse
 
-from pyspark.sql import functions as F
-from mysql_utils import MySQLReader, MySQLWriter
-from kafka_utils import KafkaReader, KafkaWriter
-from spark_streaming import SparkStreaming
 from configs import kafka_config, mysql_config
+from kafka_utils import KafkaReader, KafkaWriter
+from mysql_utils import MySQLReader, MySQLWriter
+from spark_streaming import SparkStreaming
 
-MAX_WEIGHT_KG = 300
+OUTPUT_TOPIC = "athlete_event_averages"
+OUTPUT_TABLE = "olympic_dataset.athlete_event_averages"
+CHECKPOINT_LOCATION = "checkpoints/athlete-event-averages"
 
-spark_streaming = SparkStreaming()
-spark = spark_streaming.get_spark_session()
 
-#Зчитати дані з mysql
-reader_athletes = MySQLReader(
-    spark=spark,
-    jdbc_url=mysql_config["jdbc_url"],
-    jdbc_table=mysql_config["jdbc_table_athletes"],
-    username=mysql_config["username"],
-    password=mysql_config["password"]
-)
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--publish-results",
+        action="store_true",
+        help="Publish the MySQL event results to the input Kafka topic before streaming.",
+    )
+    args = parser.parse_args()
 
-reader_results = MySQLReader(
-    spark=spark,
-    jdbc_url=mysql_config["jdbc_url"],
-    jdbc_table=mysql_config["jdbc_table_results"],
-    username=mysql_config["username"],
-    password=mysql_config["password"]
-)
-data_athletes = reader_athletes._spark_read()
-data_athletes_cleaned = spark_streaming._spark_clear(data_athletes, ["weight", "height"])
-data_athletes_cleaned = data_athletes_cleaned.filter(
-    F.col("weight").try_cast("double").between(0, MAX_WEIGHT_KG)
-)
-data_results = reader_results._spark_read()
+    spark_streaming = SparkStreaming()
+    spark = spark_streaming.get_spark_session()
+    mysql_options = {
+        "spark": spark,
+        "jdbc_url": mysql_config["jdbc_url"],
+        "username": mysql_config["username"],
+        "password": mysql_config["password"],
+    }
+    kafka_options = {
+        "spark": spark,
+        "bootstrap_servers": kafka_config["bootstrap_servers"],
+        "username": kafka_config["username"],
+        "password": kafka_config["password"],
+        "security_protocol": kafka_config["security_protocol"],
+        "sasl_mechanism": kafka_config["sasl_mechanism"],
+    }
 
-writer_athletes_kafka = KafkaWriter(
-    spark=spark,
-    bootstrap_servers=kafka_config["bootstrap_servers"],
-    topic=kafka_config["topic_athletes_results"],
-    username=kafka_config["username"],
-    password=kafka_config["password"],
-    security_protocol=kafka_config["security_protocol"],
-    sasl_mechanism=kafka_config["sasl_mechanism"]
-)
+    data_athletes = MySQLReader(
+        **mysql_options, jdbc_table=mysql_config["jdbc_table_athletes"]
+    )._spark_read()
+    data_athletes_cleaned = spark_streaming._spark_clear(
+        data_athletes, ["weight", "height"]
+    )
+    data_results = MySQLReader(
+        **mysql_options, jdbc_table=mysql_config["jdbc_table_results"]
+    )._spark_read()
 
-reader_athletes_kafka = KafkaReader(
-    spark=spark,
-    bootstrap_servers=kafka_config["bootstrap_servers"],
-    topic=kafka_config["topic_athletes_results"],
-    username=kafka_config["username"],
-    password=kafka_config["password"],
-    security_protocol=kafka_config["security_protocol"],
-    sasl_mechanism=kafka_config["sasl_mechanism"]
-) 
+    input_topic = kafka_config["topic_athletes_results"]
+    if args.publish_results:
+        KafkaWriter(**kafka_options, topic=input_topic)._spark_write(data_results)
 
-#writer_athletes_kafka._spark_write(data_results, mode="append")
-#athletes_results = reader_athletes_kafka._spark_read()
+    athletes_results = KafkaReader(**kafka_options, topic=input_topic)._spark_read(
+        data_results.schema
+    )
+    df_joined = spark_streaming._spark_join_inner(
+        data_athletes_cleaned, athletes_results, sorted_column="athlete_id"
+    )
+    averages = spark_streaming._spark_avg(
+        df_joined,
+        group_by_columns=["sport", "sex", "country_noc", "medal"],
+        avg_columns=["weight", "height"],
+    )
 
-df_joined = spark_streaming._spark_join_inner(data_athletes_cleaned, data_results, sorted_column="athlete_id")
-spark_streaming._spark_avg(df_joined, group_by_column="medal", avg_column="weight").show()
-    
+    writer_averages_kafka = KafkaWriter(**kafka_options, topic=OUTPUT_TOPIC)
+    writer_averages_mysql = MySQLWriter(**mysql_options, jdbc_table=OUTPUT_TABLE)
+
+    def write_batch(batch_df, batch_id):
+        batch_df.persist()
+        try:
+            writer_averages_kafka._spark_write(batch_df)
+            writer_averages_mysql._spark_write(batch_df)
+        finally:
+            batch_df.unpersist()
+
+    query = (
+        averages.writeStream
+        .outputMode("update")
+        .option("checkpointLocation", CHECKPOINT_LOCATION)
+        .foreachBatch(write_batch)
+        .start()
+    )
+    query.awaitTermination()
+
+
+if __name__ == "__main__":
+    main()
