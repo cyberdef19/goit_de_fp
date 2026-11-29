@@ -8,3 +8,9 @@ result_file = "athlete_event_results.csv"
 athlete_df = spark.read.parquet(str(BRONZE_DIR / athlete_file))
 results_df = spark.read.parquet(str(BRONZE_DIR / result_file))
 
+columns1 = set(athlete_df.columns)
+columns2 = set(result_file.columns)
+
+same_cols = columns1.intersection(columns2) - {athlete_id}
+
+joined_df = spark.join()
