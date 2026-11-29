@@ -1,7 +1,7 @@
 from spark_builder import spark
 from pathlib import Path
 
-BRONZE_DIR = Path(__file__).resolve().parent /"bronze"
+SILVER_DIR = Path(__file__).resolve().parent /"silver"
 athlete_file = "athlete_bio.csv"
 result_file = "athlete_event_results.csv"
 
