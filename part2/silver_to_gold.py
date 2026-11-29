@@ -2,8 +2,8 @@ from spark_builder import spark
 from pathlib import Path
 
 SILVER_DIR = Path(__file__).resolve().parent /"silver"
-athlete_file = "athlete_bio.csv"
-result_file = "athlete_event_results.csv"
+athlete_file = "athlete_bio"
+result_file = "athlete_event_results"
 
 athlete_df = spark.read.parquet(str(BRONZE_DIR / athlete_file))
 results_df = spark.read.parquet(str(BRONZE_DIR / result_file))
