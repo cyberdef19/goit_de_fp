@@ -9,7 +9,7 @@ athlete_df = spark.read.parquet(str(BRONZE_DIR / athlete_file))
 results_df = spark.read.parquet(str(BRONZE_DIR / result_file))
 
 columns1 = set(athlete_df.columns)
-columns2 = set(result_file.columns)
+columns2 = set(results_df.columns)
 
 same_cols = columns1.intersection(columns2) - {athlete_id}
 
