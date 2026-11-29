@@ -5,8 +5,8 @@ SILVER_DIR = Path(__file__).resolve().parent /"silver"
 athlete_file = "athlete_bio"
 result_file = "athlete_event_results"
 
-athlete_df = spark.read.parquet(str(BRONZE_DIR / athlete_file))
-results_df = spark.read.parquet(str(BRONZE_DIR / result_file))
+athlete_df = spark.read.parquet(str(SILVER_DIR / athlete_file))
+results_df = spark.read.parquet(str(SILVER_DIR / result_file))
 
 columns1 = set(athlete_df.columns)
 columns2 = set(results_df.columns)
