@@ -29,7 +29,8 @@ def silver_to_gold():
                 F.avg(F.trim(F.col("weight")).cast("string").try_cast("double")).alias("avg_weight")
             ).withColumn("calculated_at", F.current_timestamp())
 
-    avg_df.write.parquet(str(GOLD_DIR/avg_stats))
+    avg_df.write.mode("overwrite").parquet(str(GOLD_DIR/avg_stats))
+    avg_df.show()
 
 
             

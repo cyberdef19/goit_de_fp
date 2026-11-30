@@ -21,5 +21,10 @@ def landing_to_bronze():
     athletes_path = download_csv("athlete_bio.csv")
     results_path = download_csv("athlete_event_results.csv")
 
-    spark.read.csv(str(athletes_path), header=True).write.parquet(str(BRONZE_DIR / athlete_file))
-    spark.read.csv(str(results_path), header=True).write.parquet(str(BRONZE_DIR /result_file))
+    athlete_df = spark.read.csv(str(athletes_path), header=True)
+    athlete_df.write.mode("overwrite").parquet(str(BRONZE_DIR / athlete_file))
+    results_df = spark.read.csv(str(results_path), header=True)
+    results_df.write.mode("overwrite").parquet(str(BRONZE_DIR /result_file))
+    
+    athlete_df.show()
+    results_df.show()

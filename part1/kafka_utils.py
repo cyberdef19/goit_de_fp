@@ -26,16 +26,26 @@ class KafkaOperation:
         self._security_protocol = security_protocol
         self._sasl_mechanism = sasl_mechanism
 
+    def _connection_options(self) -> dict[str, str]:
+        options = {
+            "kafka.bootstrap.servers": self._bootstrap_servers,
+            "kafka.security.protocol": self._security_protocol or "PLAINTEXT",
+        }
+        if options["kafka.security.protocol"].upper().startswith("SASL_"):
+            options["kafka.sasl.mechanism"] = self._sasl_mechanism
+            options["kafka.sasl.jaas.config"] = (
+                "org.apache.kafka.common.security.plain.PlainLoginModule required "
+                f'username="{self._username}" password="{self._password}";'
+            )
+        return options
+
 class KafkaReader(KafkaOperation, ServiceReader):
         def _spark_read(self, schema: StructType) -> DataFrame:
             raw_df = self._spark.readStream.\
                    format(self.format).\
-                   option("kafka.bootstrap.servers", self._bootstrap_servers).\
+                   options(**self._connection_options()).\
                    option("subscribe", self._topic).\
                    option("startingOffsets", "earliest").\
-                   option("kafka.security.protocol", self._security_protocol).\
-                   option("kafka.sasl.mechanism", self._sasl_mechanism).\
-                   option("kafka.sasl.jaas.config", f'org.apache.kafka.common.security.plain.PlainLoginModule required username="{self._username}" password="{self._password}";').\
                    load()
             return raw_df.select(F.from_json(F.col("value").cast("string"), schema).alias("data")).\
                    select("data.*")
@@ -52,10 +62,7 @@ class KafkaWriter(KafkaOperation, ServiceWriter):
             )
             kafka_df.write.\
                format(self.format).\
-               option("kafka.bootstrap.servers", self._bootstrap_servers).\
+               options(**self._connection_options()).\
                option("topic", self._topic).\
-               option("kafka.security.protocol", self._security_protocol).\
-               option("kafka.sasl.mechanism", self._sasl_mechanism).\
-               option("kafka.sasl.jaas.config", f'org.apache.kafka.common.security.plain.PlainLoginModule required username="{self._username}" password="{self._password}";').\
                mode(mode).\
                save()

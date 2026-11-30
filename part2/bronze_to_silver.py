@@ -36,5 +36,6 @@ def bronze_to_silver():
 
     athlete_clean.write.mode("overwrite").parquet(str(SILVER_DIR / Path(athlete_file).stem))
     result_clean.write.mode("overwrite").parquet(str(SILVER_DIR / Path(result_file).stem))
-
-bronze_to_silver()
+   
+    athlete_clean.show()
+    result_clean.show()
